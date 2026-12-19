@@ -1,0 +1,21 @@
+/out/
+*.class
+*.iws
+/.idea/*
+!/.idea/misc.xml
+!/.idea/modules.xml
+!/.idea/compiler.xml
+!/.idea/encodings.xml
+
+# Local vaults, backups, locks, temporary files, and machine secrets.
+vault.dat
+vault.dat.*
+*.vlt
+*.vlt2
+*.vlt3
+*.tmp
+/data/
+/backups/
+.env
+.env.*
+*.log
