@@ -2,6 +2,9 @@ package vault;
 
 import java.lang.reflect.Field;
 import java.util.Arrays;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
 
 public class VaultEntryTest {
     private static int checks = 0;
@@ -10,6 +13,8 @@ public class VaultEntryTest {
         testOwnershipAndCleanup();
         testLimitsAndUnicode();
         testInvalidFields();
+        testDestinationsAndIds();
+        testInvalidDestinations();
         System.out.println("VaultEntry: " + checks + " checks passed.");
     }
 
@@ -132,6 +137,132 @@ public class VaultEntryTest {
         expectInvalid("service", "bad\udc00user", new char[]{'x'});
         expectInvalid("service", "user", new char[]{'x', '\ud800'});
         expectInvalid("service", "user", new char[]{'\udc00', 'x'});
+    }
+
+    private static void testDestinationsAndIds() {
+        VaultDestination website = new VaultDestination(VaultDestination.Type.WEB,
+                "HTTPS://Example.COM:443/", "https://example.com/login%20page");
+        VaultDestination application = new VaultDestination(VaultDestination.Type.APP,
+                "org.example.application");
+        check(website.getType() == VaultDestination.Type.WEB, "Website type is retained.");
+        check(website.getIdentity().equals("https://example.com"),
+                "Website origin normalizes host case and the default HTTPS port.");
+        check(website.getLoginUrl().equals("https://example.com/login%20page"),
+                "Login paths preserve URL encoding.");
+        check(application.getIdentity().equals("org.example.application")
+                && application.getLoginUrl().isEmpty(), "Application identity is retained.");
+        check(new VaultDestination(VaultDestination.Type.WEB, "https://example.com:8443")
+                .getIdentity().equals("https://example.com:8443"), "Non-default port is retained.");
+        check(new VaultDestination(VaultDestination.Type.WEB, "https://sub.example.com")
+                .getIdentity().equals("https://sub.example.com"), "Subdomains remain separate identities.");
+
+        char[] secret = {'x'};
+        VaultEntry entry = null;
+        VaultEntry restored = null;
+        VaultEntry unlinked = null;
+        try {
+            List<VaultDestination> destinations = new ArrayList<>();
+            destinations.add(website);
+            destinations.add(application);
+            entry = new VaultEntry("Example", "user", secret, destinations);
+            destinations.clear();
+            check(entry.getDestinations().size() == 2, "Input list cannot change entry destinations.");
+            List<VaultDestination> returned = entry.getDestinations();
+            returned.clear();
+            check(entry.getDestinations().size() == 2, "Returned list cannot change entry destinations.");
+            UUID id = entry.getId();
+            restored = new VaultEntry(id, "Example", "user", secret, entry.getDestinations());
+            check(restored.getId().equals(id), "Restoring an entry preserves its ID.");
+            unlinked = new VaultEntry("Other", "user", secret);
+            check(unlinked.getDestinations().isEmpty(), "Existing constructor permits unlinked entries.");
+            check(!unlinked.getId().equals(id), "New entries receive distinct IDs.");
+
+            destinations.add(website);
+            destinations.add(new VaultDestination(VaultDestination.Type.WEB, "https://EXAMPLE.com:443/"));
+            expectInvalidEntryDestinations(id, destinations);
+            destinations.clear();
+            destinations.add(null);
+            expectInvalidEntryDestinations(id, destinations);
+            expectInvalidEntryDestinations(id, null);
+            expectInvalidEntryDestinations(null, new ArrayList<>());
+
+            entry.destroy();
+            try {
+                entry.getDestinations();
+                throw new AssertionError("Destroyed entry must reject destination reads.");
+            } catch (IllegalStateException e) {
+                checks++;
+            }
+            try {
+                entry.getId();
+                throw new AssertionError("Destroyed entry must reject ID reads.");
+            } catch (IllegalStateException e) {
+                checks++;
+            }
+        } finally {
+            Arrays.fill(secret, '\0');
+            if (entry != null) {
+                entry.destroy();
+            }
+            if (restored != null) {
+                restored.destroy();
+            }
+            if (unlinked != null) {
+                unlinked.destroy();
+            }
+        }
+    }
+
+    private static void testInvalidDestinations() {
+        expectInvalidDestination(null, "https://example.com", "");
+        expectInvalidDestination(VaultDestination.Type.APP, null, "");
+        expectInvalidDestination(VaultDestination.Type.APP, "", "");
+        expectInvalidDestination(VaultDestination.Type.APP, "app\nidentifier", "");
+        expectInvalidDestination(VaultDestination.Type.APP, "bad\ud800", "");
+        expectInvalidDestination(VaultDestination.Type.APP, "app", "https://example.com");
+        expectInvalidDestination(VaultDestination.Type.WEB, "https://example.com", null);
+        String[] invalidOrigins = {
+            "http://example.com", "https://example.com/login", "https://example.com?token=x",
+            "https://example.com#fragment", "https://user:pass@example.com", "https://*.example.com",
+            "https://example.com:0", "https://example.com:65536", "https://example.com:",
+            "not a website", "https://example.com\n", "x".repeat(2049)
+        };
+        for (String origin : invalidOrigins) {
+            expectInvalidDestination(VaultDestination.Type.WEB, origin, "");
+        }
+        String[] invalidLoginUrls = {
+            "https://other.com/login", "https://sub.example.com/login", "http://example.com/login",
+            "https://example.com:8443/login", "https://example.com/login?token=x",
+            "https://example.com/login#fragment"
+        };
+        for (String loginUrl : invalidLoginUrls) {
+            expectInvalidDestination(VaultDestination.Type.WEB, "https://example.com", loginUrl);
+        }
+    }
+
+    private static void expectInvalidDestination(VaultDestination.Type type, String identity, String loginUrl) {
+        try {
+            new VaultDestination(type, identity, loginUrl);
+            throw new AssertionError("Invalid destination must be rejected.");
+        } catch (IllegalArgumentException e) {
+            checks++;
+        }
+    }
+
+    private static void expectInvalidEntryDestinations(UUID id, List<VaultDestination> destinations) {
+        char[] secret = {'x'};
+        VaultEntry entry = null;
+        try {
+            entry = new VaultEntry(id, "Example", "user", secret, destinations);
+            throw new AssertionError("Invalid entry destinations must be rejected.");
+        } catch (IllegalArgumentException e) {
+            checks++;
+        } finally {
+            Arrays.fill(secret, '\0');
+            if (entry != null) {
+                entry.destroy();
+            }
+        }
     }
 
     private static void expectInvalid(String service, String username, char[] secret) {
