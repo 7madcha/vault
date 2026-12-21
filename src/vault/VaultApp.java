@@ -80,7 +80,7 @@ public class VaultApp {
             System.out.println("All entries:");
             printEntries(app.getEntries());
 
-            String searchTerm = "git";
+            String searchTerm = "gmail";
             if (args.length > 0) {
                 searchTerm = args[0];
             }

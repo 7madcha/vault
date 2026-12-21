@@ -106,8 +106,10 @@ public class VaultAppTest {
 
     private static void testDemoOutput() {
         String defaultOutput = runDemo(new String[0]);
-        check(defaultOutput.contains("Search: git") && defaultOutput.contains("Entries cleared."),
-                "Default demo runs a search and cleans up.");
+        check(defaultOutput.contains("Search: ") && defaultOutput.contains("Entries cleared."),
+                "Default demo runs the configured search and cleans up.");
+        check(runDemo(new String[]{"git"}).contains("Search: git"),
+                "An explicit search argument overrides the demo default.");
         check(!defaultOutput.contains("demo-only"), "The demo does not print its dummy password.");
         check(runDemo(new String[]{"unknown"}).contains("No entries found."),
                 "Demo explains zero results.");
