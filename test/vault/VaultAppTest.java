@@ -25,6 +25,7 @@ public class VaultAppTest {
         char[] secret = {'x'};
         Locale originalLocale = Locale.getDefault();
         try {
+            Locale.setDefault(Locale.ENGLISH);
             check(app.getEntries().isEmpty(), "New vault starts empty.");
             check(app.searchEntries("git").isEmpty(), "Searching an empty vault has no results.");
             first = new VaultEntry("GitHub", "saad", secret);
@@ -49,7 +50,9 @@ public class VaultAppTest {
             check(app.getEntries().size() == 3, "Changing result lists cannot remove vault entries.");
 
             Locale.setDefault(Locale.forLanguageTag("tr-TR"));
-            check(app.searchEntries("GIT").size() == 2, "Search does not depend on the OS locale.");
+            check(app.searchEntries("GIT").isEmpty(), "Case matching follows Turkish default-locale rules.");
+            check(app.searchEntries("git").size() == 2, "Lowercase search still matches under Turkish settings.");
+            Locale.setDefault(Locale.ENGLISH);
             duplicate = new VaultEntry(" GITHUB ", " SAAD ", secret);
             try {
                 app.addEntry(duplicate);

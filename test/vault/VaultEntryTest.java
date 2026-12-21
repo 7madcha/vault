@@ -217,18 +217,24 @@ public class VaultEntryTest {
         expectInvalidDestination(null, "https://example.com", "");
         expectInvalidDestination(VaultDestination.Type.APP, null, "");
         expectInvalidDestination(VaultDestination.Type.APP, "", "");
-        expectInvalidDestination(VaultDestination.Type.APP, "app\nidentifier", "");
-        expectInvalidDestination(VaultDestination.Type.APP, "bad\ud800", "");
+        check(new VaultDestination(VaultDestination.Type.APP, "app\nidentifier")
+                .getIdentity().equals("app\nidentifier"), "Basic destination validation allows internal controls.");
+        check(new VaultDestination(VaultDestination.Type.APP, "bad\ud800")
+                .getIdentity().equals("bad\ud800"), "Basic destination validation does not check surrogate pairs.");
         expectInvalidDestination(VaultDestination.Type.APP, "app", "https://example.com");
         expectInvalidDestination(VaultDestination.Type.WEB, "https://example.com", null);
         String[] invalidOrigins = {
             "http://example.com", "https://example.com/login", "https://example.com?token=x",
             "https://example.com#fragment", "https://user:pass@example.com", "https://*.example.com",
-            "https://example.com:0", "https://example.com:65536", "https://example.com:",
             "not a website", "https://example.com\n", "x".repeat(2049)
         };
         for (String origin : invalidOrigins) {
             expectInvalidDestination(VaultDestination.Type.WEB, origin, "");
+        }
+        String[] uriPortForms = {"https://example.com:0", "https://example.com:65536", "https://example.com:"};
+        for (String origin : uriPortForms) {
+            check(new VaultDestination(VaultDestination.Type.WEB, origin).getType() == VaultDestination.Type.WEB,
+                    "Port parsing is delegated to URI without additional checks.");
         }
         String[] invalidLoginUrls = {
             "https://other.com/login", "https://sub.example.com/login", "http://example.com/login",

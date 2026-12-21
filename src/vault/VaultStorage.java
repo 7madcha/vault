@@ -7,13 +7,11 @@ import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CharsetDecoder;
 import java.nio.charset.CharsetEncoder;
 import java.nio.charset.CoderResult;
-import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 
@@ -93,7 +91,7 @@ public class VaultStorage {
                 UUID id = new UUID(input.getLong(), input.getLong());
                 String service = readText(input, MAX_METADATA_BYTES);
                 String username = readText(input, MAX_METADATA_BYTES);
-                if (!service.equals(service.trim()) || !username.equals(username.trim())) {
+                if (!service.equals(service.strip()) || !username.equals(username.strip())) {
                     throw new IOException("Stored metadata must already be trimmed.");
                 }
 
@@ -188,37 +186,20 @@ public class VaultStorage {
     }
 
     private void checkUnique(VaultEntry entry, Set<UUID> ids, Set<String> accounts) throws IOException {
-        String account = entry.getService().toLowerCase(Locale.ROOT) + '\0'
-                + entry.getUsername().toLowerCase(Locale.ROOT);
+        String account = entry.getService().toLowerCase() + '\0'
+                + entry.getUsername().toLowerCase();
         if (!ids.add(entry.getId()) || !accounts.add(account)) {
             throw new IOException("Duplicate entry ID or service/username pair.");
         }
     }
 
     private int utf8Length(CharSequence text, int maxBytes) throws IOException {
-        int length = 0;
-        for (int i = 0; i < text.length(); i++) {
-            char character = text.charAt(i);
-            if (character <= 0x7f) {
-                length++;
-            } else if (character <= 0x7ff) {
-                length += 2;
-            } else if (Character.isHighSurrogate(character)) {
-                if (i + 1 >= text.length() || !Character.isLowSurrogate(text.charAt(i + 1))) {
-                    throw new IOException("Invalid Unicode field.");
-                }
-                length += 4;
-                i++;
-            } else if (Character.isLowSurrogate(character)) {
-                throw new IOException("Invalid Unicode field.");
-            } else {
-                length += 3;
-            }
-            if (length > maxBytes) {
-                throw new IOException("Field exceeds its byte limit.");
-            }
+        ByteBuffer encoded = encodeCharacters(CharBuffer.wrap(text), maxBytes);
+        try {
+            return encoded.remaining();
+        } finally {
+            Arrays.fill(encoded.array(), (byte) 0);
         }
-        return length;
     }
 
     private void writeText(ByteBuffer output, String text, int maxBytes) throws IOException {
@@ -226,28 +207,40 @@ public class VaultStorage {
     }
 
     private void writeCharacters(ByteBuffer output, CharBuffer characters, int maxBytes) throws IOException {
-        ByteBuffer encoded = ByteBuffer.allocate(utf8Length(characters, maxBytes));
+        ByteBuffer encoded = encodeCharacters(characters, maxBytes);
         try {
-            CharsetEncoder encoder = StandardCharsets.UTF_8.newEncoder()
-                    .onMalformedInput(CodingErrorAction.REPORT)
-                    .onUnmappableCharacter(CodingErrorAction.REPORT);
-            CoderResult result = encoder.encode(characters, encoded, true);
-            if (result.isError()) {
-                result.throwException();
-            }
-            if (result.isOverflow() || !encoder.flush(encoded).isUnderflow()) {
-                throw new IOException("Cannot encode field.");
-            }
-            encoded.flip();
             if (output.remaining() < 4 + encoded.remaining()) {
                 throw new IOException("Encoded field exceeds its size limit.");
             }
             output.putInt(encoded.remaining());
             output.put(encoded);
+        } finally {
+            Arrays.fill(encoded.array(), (byte) 0);
+        }
+    }
+
+    private ByteBuffer encodeCharacters(CharBuffer characters, int maxBytes) throws IOException {
+        ByteBuffer encoded = ByteBuffer.allocate(maxBytes);
+        boolean success = false;
+        try {
+            CharsetEncoder encoder = StandardCharsets.UTF_8.newEncoder();
+            CoderResult result = encoder.encode(characters, encoded, true);
+            if (result.isError()) {
+                result.throwException();
+            }
+            if (result.isOverflow()) {
+                throw new IOException("Field exceeds its byte limit.");
+            }
+            encoder.flush(encoded);
+            encoded.flip();
+            success = true;
+            return encoded;
         } catch (CharacterCodingException e) {
             throw new IOException("Invalid Unicode field.");
         } finally {
-            Arrays.fill(encoded.array(), (byte) 0);
+            if (!success) {
+                Arrays.fill(encoded.array(), (byte) 0);
+            }
         }
     }
 
@@ -281,16 +274,12 @@ public class VaultStorage {
         input.position(input.position() + length);
         CharBuffer decoded = CharBuffer.allocate(length);
         try {
-            CharsetDecoder decoder = StandardCharsets.UTF_8.newDecoder()
-                    .onMalformedInput(CodingErrorAction.REPORT)
-                    .onUnmappableCharacter(CodingErrorAction.REPORT);
+            CharsetDecoder decoder = StandardCharsets.UTF_8.newDecoder();
             CoderResult result = decoder.decode(field, decoded, true);
             if (result.isError()) {
                 result.throwException();
             }
-            if (result.isOverflow() || !decoder.flush(decoded).isUnderflow()) {
-                throw new IOException("Cannot decode field.");
-            }
+            decoder.flush(decoded);
             decoded.flip();
             char[] characters = new char[decoded.remaining()];
             decoded.get(characters);

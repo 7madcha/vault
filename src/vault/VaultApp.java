@@ -3,7 +3,6 @@ package vault;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Locale;
 
 public class VaultApp {
     private final List<VaultEntry> entries;
@@ -17,11 +16,11 @@ public class VaultApp {
             throw new IllegalArgumentException("Entry must not be null.");
         }
 
-        String service = entry.getService().toLowerCase(Locale.ROOT);
-        String username = entry.getUsername().toLowerCase(Locale.ROOT);
+        String service = entry.getService().toLowerCase();
+        String username = entry.getUsername().toLowerCase();
         for (VaultEntry existing : entries) {
-            if (existing.getService().toLowerCase(Locale.ROOT).equals(service)
-                    && existing.getUsername().toLowerCase(Locale.ROOT).equals(username)) {
+            if (existing.getService().toLowerCase().equals(service)
+                    && existing.getUsername().toLowerCase().equals(username)) {
                 throw new IllegalArgumentException("This service and username already exist.");
             }
         }
@@ -51,10 +50,10 @@ public class VaultApp {
             throw new IllegalArgumentException("Enter a service name to search.");
         }
 
-        String term = searchTerm.trim().toLowerCase(Locale.ROOT);
+        String term = searchTerm.trim().toLowerCase();
         List<VaultEntry> results = new ArrayList<>();
         for (VaultEntry entry : entries) {
-            String service = entry.getService().toLowerCase(Locale.ROOT);
+            String service = entry.getService().toLowerCase();
             if (service.contains(term)) {
                 results.add(entry);
             }
@@ -126,16 +125,6 @@ public class VaultApp {
     }
 
     private static String displayText(String text) {
-        StringBuilder safeText = new StringBuilder();
-        for (int i = 0; i < text.length(); i++) {
-            char character = text.charAt(i);
-            if (Character.isISOControl(character) || Character.getType(character) == Character.FORMAT
-                    || character == '\u2028' || character == '\u2029') {
-                safeText.append('?');
-            } else {
-                safeText.append(character);
-            }
-        }
-        return safeText.toString();
+        return text.replaceAll("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]", "?");
     }
 }
